@@ -9,7 +9,7 @@ Non-goals for v1: calls, playbooks/boards, plugins' custom post types (render th
 guest/admin consoles, channel/team administration beyond create/join/leave/rename/header/purpose.
 
 ## 1. Goals that shape everything
-- **Idle CPU 0.** No polling timers, no animation loops. Everything is event driven: the WebSocket
+- **Idle CPU 0.** No polling timers (except the hourly update check, `src/updates.rs`), no animation loops. Everything is event driven: the WebSocket
   thread blocks on the socket; UI re-renders only on `cx.notify()`. Timers exist only while something
   is pending (typing indicator expiry, debounce, reconnect backoff) and are dropped afterwards.
   Animated GIFs/emoji only animate while the window is active and the item is on screen.
@@ -267,7 +267,7 @@ Transparent macOS title bar, traffic lights at (12, 11), content drawn under it.
 
 ### Window layout
 ```
-┌─────────────────────────────── title bar 36 px (TITLEBAR): ●●● [sidebar toggle] [⌘K search field, centered] … [connection state] [panel toggle] ─┐
+┌─────────────────────────────── title bar 36 px (TITLEBAR): ●●● [sidebar toggle] [⌘K search field, centered] … [connection state] [update] [panel toggle] ─┐
 │ rail 56 │ sidebar 248 (resizable 200–400) │ main (min 420)                                        │ right panel 380 (resizable 300–600) │
 │ TITLEBAR│ SIDEBAR                         │ BG                                                    │ SIDEBAR                              │
 │ Home    │ Team name ⌄ / server host       │ header 44: # name · ★ · members · header text …  🔍 📌 📎 👥 ⓘ │ Thread / Search / Members / Pinned / Files │

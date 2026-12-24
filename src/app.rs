@@ -166,6 +166,7 @@ impl Shell {
             cx.subscribe_in(&sidebar, window, Self::on_sidebar),
             cx.observe_global_in::<Sessions>(window, |this, window, cx| this.sync_sessions(window, cx)),
             cx.observe_window_activation(window, |this, window, cx| this.report_viewing(window, cx)),
+            cx.observe_global::<crate::updates::Available>(|_, cx| cx.notify()),
         ];
         let mut this = Self {
             focus_handle: cx.focus_handle(),
@@ -981,6 +982,7 @@ impl Shell {
             Some(Connection::AuthExpired) => Some(("Signed out", palette::DANGER)),
             _ => None,
         };
+        let update = crate::updates::available(cx).cloned();
         TitleBar::new()
             .h(px(metrics::TITLEBAR_H))
             .bg(color(palette::TITLEBAR))
@@ -1018,6 +1020,13 @@ impl Shell {
                     .gap(px(6.))
                     .pr(px(8.))
                     .when_some(status, |el, (label, c)| el.child(div().text_size(px(11.5)).text_color(color(c)).child(label)))
+                    .when_some(update, |el, release| {
+                        el.child(
+                            ui::icon_button("tb-update", ico("download"), format!("Version {} is available · Open release page", release.version))
+                                .text_color(color(palette::ACCENT))
+                                .on_click(move |_, _, cx| cx.open_url(&release.url)),
+                        )
+                    })
                     .child(ui::icon_button_keys("tb-mentions", ico("at-sign"), "Recent mentions", "cmd-shift-m").on_click(cx.listener(|this, _, w, cx| this.open_panel(PanelKind::Mentions, w, cx))))
                     .child(ui::icon_button_keys("tb-saved", ico("bookmark"), "Saved messages", "cmd-shift-s").on_click(cx.listener(|this, _, w, cx| this.open_panel(PanelKind::Saved, w, cx))))
                     .child(ui::icon_button_keys("tb-find", ico("search"), "Search everywhere", "cmd-shift-f").on_click(cx.listener(|this, _, w, cx| this.open_panel(PanelKind::SearchAll, w, cx))))
