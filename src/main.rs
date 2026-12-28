@@ -29,7 +29,6 @@ mod taskbar;
 mod theme;
 mod threads_view;
 mod ui;
-mod updates;
 mod web_login;
 
 use gpui::*;
@@ -57,7 +56,6 @@ fn main() {
         notify::init(cx);
         e2ee::init(cx);
         app::init(cx);
-        updates::init(cx);
         dev_connect(cx);
         devdrive::init(cx);
         let bounds = Bounds::centered(None, size(px(1440.), px(920.)), cx);
