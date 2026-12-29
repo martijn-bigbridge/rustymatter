@@ -233,7 +233,7 @@ impl Render for ThreadsView {
         div()
             .size_full()
             .flex()
-            .bg(color(palette::BG))
+            .bg(crate::theme::main_bg())
             .child(
                 div()
                     .w(px(LIST_W))
@@ -241,9 +241,9 @@ impl Render for ThreadsView {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .border_r_1()
+                    .when(self.panel.is_some() || !crate::theme::is_sea(), |d| d.border_r_1())
                     .border_color(color(palette::BORDER))
-                    .bg(color(palette::SIDEBAR))
+                    .bg(crate::theme::glass(palette::SIDEBAR, 0.))
                     .child(
                         div()
                             .h(px(metrics::HEADER_H))

@@ -9,7 +9,7 @@ Non-goals for v1: calls, playbooks/boards, plugins' custom post types (render th
 guest/admin consoles, channel/team administration beyond create/join/leave/rename/header/purpose.
 
 ## 1. Goals that shape everything
-- **Idle CPU 0.** No polling timers, no animation loops. Everything is event driven: the WebSocket
+- **Idle CPU 0.** No polling timers, no animation loops (one exception: the Sea theme, see §4). Everything is event driven: the WebSocket
   thread blocks on the socket; UI re-renders only on `cx.notify()`. Timers exist only while something
   is pending (typing indicator expiry, debounce, reconnect backoff) and are dropped afterwards.
   Animated GIFs/emoji only animate while the window is active and the item is on screen.
@@ -236,6 +236,22 @@ drafts_view::DraftsView::new(session, window, cx)              emits DraftsEvent
 // e2ee
 e2ee::init(cx)  /* registers EncryptionControl, installs PostCipher on every Session as it connects */;  e2ee::open_compare_keys(session, user_id, window, cx);  e2ee::SettingsSection
 ```
+**Sea theme** (the default; Settings ▸ Appearance ▸ Theme): light surfaces in sea colors over a scene
+of a calm sea with a horizon (`src/sea.rs`). Above the conversation the scene is open, 64 to 252 px
+depending on the window height; the conversation lies on a sheet below it, clearer in its
+upper half so the newest messages stay easy to read. The composer has no box: it is written in
+the sand of a beach with shells, waves, crabs that dig themselves in and out, and now and then a
+turtle or a bottle with a message (`sea::NOTES`, in Dutch); the beach follows the composer's height (`sea::measure_shore`). A
+click on the water makes a flying fish jump. The sun rises at 08:00 local time and reaches its
+evening place at 17:30 (`RUSTYMATTER_SEA_CLOCK=<hours>` fixes the time). Every 25 to 70 seconds
+dolphins, orcas, a humpback, a whale, gulls, a sailing boat or a ship of Greenpeace or Sea Shepherd
+pass by. Everyone's avatar is a sea animal
+(`assets/sea`), also with a profile image. The scene moves at 12 fps (30 while an animal passes), only while the window is
+active, no overlay covers it, "Moving sea" is on and the system does not ask for reduced motion.
+A frame that is only there because the sea moved reuses the cached views (`Shell::sync_sea`), so
+the messages are not rendered again. `RUSTYMATTER_SEA_VISITS=<seconds>` sends visitors more often
+and `RUSTYMATTER_DEMO=shell` shows the app with demo data.
+
 All views take colors from `crate::theme` (`theme::palette::*` constants and `cx.theme()`), never hard-coded hex.
 
 ## 4. Look (Delta)

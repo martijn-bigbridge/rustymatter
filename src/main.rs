@@ -19,6 +19,7 @@ mod notify;
 mod perf;
 mod profile_card;
 mod rail;
+mod sea;
 mod search;
 mod session;
 mod settings;
@@ -109,8 +110,13 @@ fn main() {
             }
         })
         .detach();
-        if std::env::var_os("RUSTYMATTER_DEMO").is_some() {
-            demo::open_demo_window(cx);
+        match std::env::var("RUSTYMATTER_DEMO").as_deref() {
+            // The demo data in the app itself instead of the small demo window.
+            Ok("shell") => {
+                demo::demo_session(cx);
+            }
+            Ok(_) => demo::open_demo_window(cx),
+            Err(_) => {}
         }
         // macOS apps live on with the window hidden (dock icon); elsewhere closing the last window quits.
         if !cfg!(target_os = "macos") {

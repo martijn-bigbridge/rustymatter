@@ -1,8 +1,8 @@
-//! Delta-style theme (DESIGN.md §4), dark or light (Settings ▸ Appearance ▸ Theme). Everyone
-//! uses `palette::*` through [`color`] / [`color_a`], which map the dark palette to its light
-//! counterpart while the light theme is on.
+//! Themes (DESIGN.md §4): Sea, light or dark (Settings ▸ Appearance ▸ Theme). Everyone uses
+//! `palette::*` through [`color`] / [`color_a`], which map the dark palette to its counterpart in
+//! the theme that is on.
 use gpui::{App, Global, Hsla, Rgba, WindowAppearance, rgb, rgba};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use gpui_component::input::CursorBlink;
 use gpui_component::{Theme, ThemeConfig, ThemeMode};
 use std::rc::Rc;
@@ -69,21 +69,114 @@ pub mod metrics {
     pub const AVATAR: f32 = 36.;
 }
 
-/// The light theme is on.
-static LIGHT: AtomicBool = AtomicBool::new(false);
+/// The look on screen (a [`ThemeChoice`] with "System" resolved).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Look {
+    Dark,
+    Light,
+    /// Light, in the colors of a calm sea, over the moving scene of `crate::sea`.
+    Sea,
+}
 
-pub fn is_light() -> bool {
-    LIGHT.load(Ordering::Relaxed)
+static LOOK: AtomicU8 = AtomicU8::new(Look::Dark as u8);
+
+pub fn look() -> Look {
+    match LOOK.load(Ordering::Relaxed) {
+        1 => Look::Light,
+        2 => Look::Sea,
+        _ => Look::Dark,
+    }
+}
+
+pub fn is_sea() -> bool {
+    look() == Look::Sea
+}
+
+impl Look {
+    /// This look's color for a dark-theme color.
+    fn rgb(self, c: u32) -> u32 {
+        match self {
+            Look::Dark => c,
+            Look::Light => light_rgb(c),
+            Look::Sea => sea_rgb(c),
+        }
+    }
 }
 
 /// A palette color (`0xrrggbb`) in the current theme.
 pub fn color(c: u32) -> Hsla {
-    rgb(if is_light() { light_rgb(c) } else { c }).into()
+    rgb(look().rgb(c)).into()
 }
 /// A palette color with alpha (`0xrrggbbaa`) in the current theme.
 pub fn color_a(c: u32) -> Hsla {
-    let c = if is_light() { (light_rgb(c >> 8) << 8) | (c & 0xff) } else { c };
-    Rgba::from(rgba(c)).into()
+    Rgba::from(rgba((look().rgb(c >> 8) << 8) | (c & 0xff))).into()
+}
+
+/// Background of a surface that lets the sea shine through (`alpha`) in the Sea theme, and is
+/// solid in the others.
+pub fn glass(c: u32, alpha: f32) -> Hsla {
+    if is_sea() { color(c).opacity(alpha) } else { color(c) }
+}
+
+/// How much the Sea theme's surfaces cover: the sheet under the messages, and the bars around it.
+pub const SHEET_ALPHA: f32 = 0.93;
+pub const SIDE_ALPHA: f32 = 0.9;
+/// The sheet under a channel's messages is clearer at the top; from halfway down, where the newest
+/// messages are, it covers as much as `SHEET_ALPHA`.
+pub const SHEET_TOP_ALPHA: f32 = 0.66;
+
+/// What is written in the sand (the composer) and on the paper in the bottles.
+pub const HANDWRITING: &str = if cfg!(target_os = "macos") { "Bradley Hand" } else if cfg!(target_os = "windows") { "Segoe Print" } else { "cursive" };
+const SAND_INK: u32 = 0x5e3f1d;
+/// The paper and its edge.
+pub const PAPER: [u32; 2] = [0xfbf0d2, 0xd8bf8a];
+
+pub fn sand_ink() -> Hsla {
+    rgb(SAND_INK).into()
+}
+
+pub fn message_sheet() -> gpui::Background {
+    gpui::linear_gradient(180., gpui::linear_color_stop(glass(palette::BG, SHEET_TOP_ALPHA), 0.), gpui::linear_color_stop(glass(palette::BG, SHEET_ALPHA), 0.5))
+}
+
+/// Background of a main view. In the Sea theme it lies on the shell's sheet, which has the color.
+pub fn main_bg() -> Hsla {
+    glass(palette::BG, 0.)
+}
+
+/// The Sea theme's color for a dark-theme color: the light theme with sea-tinted surfaces, text
+/// and accents.
+fn sea_rgb(c: u32) -> u32 {
+    match c {
+        // Surfaces.
+        0x131519 => 0xf5fbfa, // BG
+        0x191c20 => 0xe3f0f1, // SIDEBAR
+        0x17191d => 0xe9f5f5, // TITLEBAR
+        0x111216 => 0xe4eff0, // RECESSED
+        0x1c1f24 => 0xfafdfd, // POPOVER
+        0x171a1e => 0xeaf4f4,
+        0x23262b => 0xc3d8dc, // BORDER
+        0x24282d => 0xd6e8ea, // HOVER
+        0x2e3339 => 0xbfd9de, // SELECTED
+        0x353a41 => 0xafcdd3,
+        0x3a3f46 => 0x9dbdc5,
+        0x4a4d52 => 0x7597a0,
+        // Text.
+        0xdee0e2 => 0x12323d, // TEXT
+        0x8b8e90 => 0x456570, // MUTED
+        0xacaeb0 => 0x2f525e, // MUTED_2
+        0x5c5e62 => 0x5b7983, // PLACEHOLDER, OFFLINE
+        0x6b7280 | 0x5c6370 => 0x557480,
+        // Accents.
+        0x4f8ff7 => 0x0e6d80, // ACCENT
+        0x639cf8 => 0x1a8297,
+        0x3f7fe6 => 0x0a5666,
+        0x74ade8 => 0x0a6177, // LINK
+        0x95c1ee => 0x0f7d98,
+        0x1f2b3a => 0xd3eef4,
+        other => light_rgb(other),
+    }
 }
 
 /// The light theme's color for a dark-theme color (palette and built-in theme); colors without
@@ -145,10 +238,13 @@ const SEED_COLORS: [u32; 12] = [
     0x5865f2, 0x3ba55d, 0xeb459e, 0xfaa61a, 0x2f9fd0, 0x9b59b6, 0xe67e22, 0x1abc9c, 0xed4245, 0x607d8b, 0xc27c0e, 0x7289da,
 ];
 
+/// FNV-1a: ids that differ only slightly still spread over a palette.
+pub fn seed_hash(seed: &str) -> u32 {
+    seed.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193))
+}
+
 fn seed_index(seed: &str) -> usize {
-    // FNV-1a: ids that differ only slightly still spread over the palette.
-    let h = seed.bytes().fold(0x811c9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x01000193));
-    (h % SEED_COLORS.len() as u32) as usize
+    (seed_hash(seed) % SEED_COLORS.len() as u32) as usize
 }
 
 /// Deterministic color for initials avatars / team icons.
@@ -369,29 +465,29 @@ const THEME_JSON: &str = r##"{
 }"##;
 
 
-/// The built-in theme with every color swapped for its light counterpart.
-fn light_config() -> Result<ThemeConfig, serde_json::Error> {
-    fn walk(v: &mut serde_json::Value) {
+/// The built-in theme with every color swapped for its counterpart in `look` (light or sea).
+fn light_config(look: Look) -> Result<ThemeConfig, serde_json::Error> {
+    fn walk(v: &mut serde_json::Value, look: Look) {
         match v {
             serde_json::Value::String(s) => {
                 if let Some(hex) = s.strip_prefix('#')
                     && let Ok(n) = u32::from_str_radix(hex, 16)
                 {
                     *s = match hex.len() {
-                        6 => format!("#{:06x}", light_rgb(n)),
-                        8 => format!("#{:06x}{:02x}", light_rgb(n >> 8), n & 0xff),
+                        6 => format!("#{:06x}", look.rgb(n)),
+                        8 => format!("#{:06x}{:02x}", look.rgb(n >> 8), n & 0xff),
                         _ => return,
                     };
                 }
             }
-            serde_json::Value::Array(a) => a.iter_mut().for_each(walk),
-            serde_json::Value::Object(o) => o.values_mut().for_each(walk),
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|v| walk(v, look)),
+            serde_json::Value::Object(o) => o.values_mut().for_each(|v| walk(v, look)),
             _ => {}
         }
     }
     let mut v: serde_json::Value = serde_json::from_str(THEME_JSON)?;
-    walk(&mut v);
-    v["name"] = "Rustymatter Delta Light".into();
+    walk(&mut v, look);
+    v["name"] = if look == Look::Sea { "Rustymatter Sea" } else { "Rustymatter Delta Light" }.into();
     v["mode"] = "light".into();
     let colors = &mut v["colors"];
     // White thumbs and a softer dim layer read better on light surfaces.
@@ -404,16 +500,18 @@ fn light_config() -> Result<ThemeConfig, serde_json::Error> {
 /// The theme choice in Settings ▸ Appearance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeChoice {
+    Sea,
     System,
     Light,
     Dark,
 }
 
-/// Both built-in themes, and whether the light one is applied.
+/// The built-in themes, and which one is applied.
 struct Themes {
     dark: Option<Rc<ThemeConfig>>,
     light: Option<Rc<ThemeConfig>>,
-    applied: Option<bool>,
+    sea: Option<Rc<ThemeConfig>>,
+    applied: Option<Look>,
 }
 impl Global for Themes {}
 
@@ -427,9 +525,10 @@ pub fn init(cx: &mut App) {
         }
     };
     let dark = parse(serde_json::from_str(THEME_JSON));
-    let light = parse(light_config());
-    cx.set_global(Themes { dark, light, applied: None });
-    set_mode(false, cx);
+    let light = parse(light_config(Look::Light));
+    let sea = parse(light_config(Look::Sea));
+    cx.set_global(Themes { dark, light, sea, applied: None });
+    set_look(Look::Dark, cx);
 }
 
 /// Applies the theme for `choice` (System follows the OS appearance). Cheap when nothing changes;
@@ -438,28 +537,34 @@ pub fn apply(choice: ThemeChoice, cx: &mut App) {
     // The app's appearance also drives native parts (title bar, menus, the login webview).
     cx.set_window_appearance(match choice {
         ThemeChoice::System => None,
-        ThemeChoice::Light => Some(WindowAppearance::Light),
+        ThemeChoice::Light | ThemeChoice::Sea => Some(WindowAppearance::Light),
         ThemeChoice::Dark => Some(WindowAppearance::Dark),
     });
-    let light = match choice {
-        ThemeChoice::Light => true,
-        ThemeChoice::Dark => false,
-        ThemeChoice::System => matches!(cx.window_appearance(), WindowAppearance::Light | WindowAppearance::VibrantLight),
+    let look = match choice {
+        ThemeChoice::Sea => Look::Sea,
+        ThemeChoice::Light => Look::Light,
+        ThemeChoice::Dark => Look::Dark,
+        ThemeChoice::System if matches!(cx.window_appearance(), WindowAppearance::Light | WindowAppearance::VibrantLight) => Look::Light,
+        ThemeChoice::System => Look::Dark,
     };
-    if cx.try_global::<Themes>().and_then(|t| t.applied) == Some(light) {
+    if cx.try_global::<Themes>().and_then(|t| t.applied) == Some(look) {
         return;
     }
-    set_mode(light, cx);
+    set_look(look, cx);
     cx.refresh_windows();
 }
 
-fn set_mode(light: bool, cx: &mut App) {
-    LIGHT.store(light, Ordering::Relaxed);
-    let config = cx.try_global::<Themes>().and_then(|t| if light { t.light.clone() } else { t.dark.clone() });
+fn set_look(look: Look, cx: &mut App) {
+    LOOK.store(look as u8, Ordering::Relaxed);
+    let config = cx.try_global::<Themes>().and_then(|t| match look {
+        Look::Dark => t.dark.clone(),
+        Look::Light => t.light.clone(),
+        Look::Sea => t.sea.clone(),
+    });
     if cx.has_global::<Themes>() {
-        cx.global_mut::<Themes>().applied = Some(light);
+        cx.global_mut::<Themes>().applied = Some(look);
     }
-    Theme::change(if light { ThemeMode::Light } else { ThemeMode::Dark }, None, cx);
+    Theme::change(if look == Look::Dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
     let Some(config) = config else { return };
     Theme::update(cx, |theme| {
         theme.apply_config(&config);
@@ -481,8 +586,9 @@ mod tests {
     fn built_in_theme_parses() {
         let config: gpui_component::ThemeConfig = serde_json::from_str(super::THEME_JSON).unwrap();
         assert!(config.mode.is_dark());
-        let light = super::light_config().unwrap();
-        assert!(!light.mode.is_dark());
+        for look in [super::Look::Light, super::Look::Sea] {
+            assert!(!super::light_config(look).unwrap().mode.is_dark());
+        }
     }
 
     #[test]
@@ -492,5 +598,41 @@ mod tests {
         assert_eq!(super::light_rgb(palette::TEXT), 0x1f2328);
         // Colors without a light counterpart stay.
         assert_eq!(super::light_rgb(0x5865f2), 0x5865f2);
+    }
+
+    /// WCAG contrast ratio of two colors.
+    fn contrast(a: u32, b: u32) -> f32 {
+        let lum = |c: u32| {
+            let f = |v: u32| {
+                let v = (v & 0xff) as f32 / 255.;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * f(c >> 16) + 0.7152 * f(c >> 8) + 0.0722 * f(c)
+        };
+        let (a, b) = (lum(a) + 0.05, lum(b) + 0.05);
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn sea_text_is_readable_on_its_surfaces() {
+        use super::{palette::*, sea_rgb};
+        // Over the darkest water behind the sidebar glass (see `app.rs`).
+        let deep = |c: u32, alpha: f32| {
+            let m = |s: u32| (((sea_rgb(c) >> s & 0xff) as f32 * alpha + (0x0e566b >> s & 0xff) as f32 * (1. - alpha)) as u32) << s;
+            m(16) | m(8) | m(0)
+        };
+        for bg in [sea_rgb(BG), sea_rgb(POPOVER), deep(BG, super::SHEET_ALPHA), deep(SIDEBAR, super::SIDE_ALPHA), sea_rgb(HOVER), crate::sea::SAND[0], crate::sea::SAND[1]] {
+            for text in [TEXT, MUTED_2, MUTED, LINK] {
+                let c = contrast(sea_rgb(text), bg);
+                assert!(c >= 4.5, "{:06x} on {bg:06x}: {c:.2}", sea_rgb(text));
+            }
+        }
+        for bg in [crate::sea::SAND[0], crate::sea::SAND[1], super::PAPER[0]] {
+            assert!(contrast(super::SAND_INK, bg) >= 7.);
+        }
+        // The clear top of the message sheet: the text itself, with the small print a bit less.
+        let top = deep(BG, super::SHEET_TOP_ALPHA);
+        assert!(contrast(sea_rgb(TEXT), top) >= 4.5);
+        assert!(contrast(sea_rgb(MUTED), top) >= 2.7, "{:.2}", contrast(sea_rgb(MUTED), top));
     }
 }

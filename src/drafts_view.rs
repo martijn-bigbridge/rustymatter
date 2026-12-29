@@ -127,7 +127,7 @@ impl Render for DraftsView {
             .size_full()
             .flex()
             .flex_col()
-            .bg(color(palette::BG))
+            .bg(crate::theme::main_bg())
             .child(
                 div()
                     .h(px(metrics::HEADER_H))

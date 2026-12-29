@@ -164,6 +164,7 @@ impl Render for EditProfile {
                         .child(Button::new("profile-picture").label("Change picture…").small().ghost().on_click(cx.listener(|this, _, window, cx| this.pick_picture(window, cx))))
                         .child(div().text_size(px(metrics::SMALL_FONT)).text_color(color(palette::MUTED)).child(match &self.picture {
                             Some(p) => SharedString::from(p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()),
+                            None if crate::theme::is_sea() => SharedString::from("PNG, JPEG or GIF. Others see it; the Sea theme shows sea animals."),
                             None => SharedString::from("PNG, JPEG or GIF; shown round."),
                         })),
                 ),

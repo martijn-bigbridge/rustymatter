@@ -204,11 +204,39 @@ const ICONS: &[(&str, &[u8])] = &[
     ("icons/zoom-out.svg", include_bytes!("../assets/icons/zoom-out.svg")),
 ];
 
-/// Serves the embedded icons. Unknown paths load as `None` (rendered blank).
+/// The sea animals of the Sea theme's avatars, drawn on a 48 × 48 grid without a background.
+pub const SEA_ANIMALS: [(&str, &str); 12] = [
+    ("dolphin", include_str!("../assets/sea/dolphin.svg")),
+    ("whale", include_str!("../assets/sea/whale.svg")),
+    ("octopus", include_str!("../assets/sea/octopus.svg")),
+    ("turtle", include_str!("../assets/sea/turtle.svg")),
+    ("crab", include_str!("../assets/sea/crab.svg")),
+    ("jellyfish", include_str!("../assets/sea/jellyfish.svg")),
+    ("pufferfish", include_str!("../assets/sea/pufferfish.svg")),
+    ("starfish", include_str!("../assets/sea/starfish.svg")),
+    ("clownfish", include_str!("../assets/sea/clownfish.svg")),
+    ("seahorse", include_str!("../assets/sea/seahorse.svg")),
+    ("seal", include_str!("../assets/sea/seal.svg")),
+    ("manta", include_str!("../assets/sea/manta.svg")),
+];
+
+/// `sea/<animal>@<size>.svg`: the animal sized for an avatar of `size` px. Images are not
+/// resampled well when shrunk a lot, so every avatar size has its own.
+fn sea_animal(path: &str) -> Option<String> {
+    let (name, size) = path.strip_prefix("sea/")?.strip_suffix(".svg")?.split_once('@')?;
+    let size: u32 = size.parse().ok()?;
+    let (_, svg) = SEA_ANIMALS.iter().find(|(n, _)| *n == name)?;
+    Some(svg.replacen("width=\"48\" height=\"48\"", &format!("width=\"{size}\" height=\"{size}\""), 1))
+}
+
+/// Serves the embedded icons and sea animals. Unknown paths load as `None` (rendered blank).
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(svg) = sea_animal(path) {
+            return Ok(Some(Cow::Owned(svg.into_bytes())));
+        }
         Ok(ICONS.iter().find(|(p, _)| *p == path).map(|(_, data)| Cow::Borrowed(*data)))
     }
 
@@ -239,5 +267,20 @@ impl gpui_component::IconNamed for AppIcon {
             AppIcon::Pencil => "icons/pencil.svg",
         }
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sea_animals_load_at_the_asked_size() {
+        for (name, _) in SEA_ANIMALS {
+            let svg = Assets.load(&format!("sea/{name}@36.svg")).unwrap().unwrap();
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(svg.contains("width=\"36\" height=\"36\" viewBox=\"0 0 48 48\""), "{name}");
+        }
+        assert!(Assets.load("sea/cat@36.svg").unwrap().is_none());
     }
 }

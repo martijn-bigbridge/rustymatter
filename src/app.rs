@@ -133,6 +133,11 @@ struct PanelResize;
 
 pub struct Shell {
     focus_handle: FocusHandle,
+    sea: Entity<crate::sea::Sea>,
+    /// Something besides the sea asked for the next frame, see `render`.
+    touched: bool,
+    /// The sessions watched for `touched`.
+    watched: Vec<(Entity<Session>, Subscription)>,
     rail: Entity<Rail>,
     sidebar: Entity<Sidebar>,
     session_ix: usize,
@@ -162,13 +167,22 @@ impl Shell {
         let rail = cx.new(Rail::new);
         let sidebar = cx.new(Sidebar::new);
         let subs = vec![
+            cx.observe(&rail, |this, _, _| this.touched = true),
+            cx.observe(&sidebar, |this, _, _| this.touched = true),
             cx.subscribe_in(&rail, window, Self::on_rail),
             cx.subscribe_in(&sidebar, window, Self::on_sidebar),
             cx.observe_global_in::<Sessions>(window, |this, window, cx| this.sync_sessions(window, cx)),
-            cx.observe_window_activation(window, |this, window, cx| this.report_viewing(window, cx)),
+            cx.observe_window_activation(window, |this, window, cx| {
+                this.report_viewing(window, cx);
+                // The sea moves only in the active window.
+                cx.notify();
+            }),
         ];
         let mut this = Self {
             focus_handle: cx.focus_handle(),
+            sea: cx.new(crate::sea::Sea::new),
+            touched: true,
+            watched: Vec::new(),
             rail,
             sidebar,
             session_ix: 0,
@@ -817,6 +831,7 @@ impl Shell {
             cx.notify();
         } else if self.overlay.is_some() {
             self.close_overlay(window, cx);
+        } else if self.sea.update(cx, |sea, cx| sea.close_note(cx)) {
         } else if self.panel.as_ref().is_some_and(|p| p.kind == PanelKind::Profile && p.back) {
             self.profile_back(window, cx);
         } else if self.panel.is_some() {
@@ -983,7 +998,7 @@ impl Shell {
         };
         TitleBar::new()
             .h(px(metrics::TITLEBAR_H))
-            .bg(color(palette::TITLEBAR))
+            .bg(crate::theme::glass(palette::TITLEBAR, crate::theme::SIDE_ALPHA))
             .border_color(color(palette::BORDER))
             .child(
                 h_flex().gap(px(4.)).child(
@@ -1023,6 +1038,93 @@ impl Shell {
                     .child(ui::icon_button_keys("tb-find", ico("search"), "Search everywhere", "cmd-shift-f").on_click(cx.listener(|this, _, w, cx| this.open_panel(PanelKind::SearchAll, w, cx))))
                     .child(ui::icon_button_keys("tb-panel", ico("panel-right"), "Toggle right panel", "cmd-.").on_click(cx.listener(|this, _, w, cx| this.toggle_panel(w, cx)))),
             )
+    }
+
+    /// The bottle on the beach (painted by the sea) to click on, and its message once opened.
+    fn render_bottle(&self, window: &Window, cx: &App) -> Option<AnyElement> {
+        let size = window.viewport_size();
+        let (vw, vh) = (f32::from(size.width), f32::from(size.height));
+        if let Some((note, x, bottom)) = self.sea.read(cx).note(vh, cx) {
+            const W: f32 = 340.;
+            let (close, out) = (self.sea.clone(), self.sea.clone());
+            return Some(
+                div()
+                    .id("bottle-note")
+                    .absolute()
+                    .left(px((x - W / 2.).clamp(12., (vw - W - 12.).max(12.))))
+                    .bottom(px(vh - bottom + 6.))
+                    .w(px(W))
+                    .px(px(24.))
+                    .py(px(20.))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(rgb(crate::theme::PAPER[1]))
+                    .bg(rgb(crate::theme::PAPER[0]))
+                    .shadow_lg()
+                    .occlude()
+                    .cursor_pointer()
+                    .font_family(crate::theme::HANDWRITING)
+                    .text_size(px(20.))
+                    .line_height(px(27.))
+                    .text_color(crate::theme::sand_ink())
+                    .child(note)
+                    .on_click(move |_, _, cx| {
+                        close.update(cx, |sea, cx| sea.close_note(cx));
+                    })
+                    .on_mouse_down_out(move |_, _, cx| {
+                        out.update(cx, |sea, cx| sea.close_note(cx));
+                    })
+                    .into_any_element(),
+            );
+        }
+        let place = self.sea.read(cx).bottle(vh, cx)?;
+        let sea = self.sea.clone();
+        Some(
+            div()
+                .id("bottle")
+                .absolute()
+                .left(place.origin.x)
+                .top(place.origin.y)
+                .w(place.size.width)
+                .h(place.size.height)
+                .occlude()
+                .cursor_pointer()
+                .on_click(move |_, _, cx| sea.update(cx, |sea, cx| sea.open_bottle(cx)))
+                .into_any_element(),
+        )
+    }
+
+    /// Prepares the sea for this frame. Returns the height of the open view above the conversation
+    /// (`None` in the other themes) and whether the views may come from the cache.
+    ///
+    /// The sea redraws the window many times a second. Rendering the messages again each time
+    /// would cost far more than the sea itself, so a frame that is only there because the sea
+    /// moved reuses what the views painted before. Any other frame renders all of them, because
+    /// some rely on being rendered along with the shell; a view that asked for a frame itself is
+    /// always rendered.
+    fn sync_sea(&mut self, left: f32, right: f32, window: &Window, cx: &mut Context<Self>) -> (Option<f32>, bool) {
+        let sea_on = crate::theme::is_sea();
+        let list = Self::sessions(cx);
+        if !self.watched.iter().map(|(s, _)| s).eq(list.iter()) {
+            self.watched = list.into_iter().map(|s| (s.clone(), cx.observe(&s, |this, _, _| this.touched = true))).collect();
+            self.touched = true;
+        }
+        let touched = std::mem::take(&mut self.touched);
+        let top = metrics::TITLEBAR_H + if matches!(self.main, Main::Channel { .. }) { metrics::HEADER_H } else { 0. };
+        let vh = f32::from(window.viewport_size().height);
+        let view_h = crate::sea::view_height(vh - metrics::TITLEBAR_H - metrics::HEADER_H);
+        let moving = sea_on
+            && self.overlay.is_none()
+            && crate::settings::settings(cx).sea_motion
+            && crate::devdrive::window_active(window)
+            && !crate::sea::reduce_motion(cx);
+        let beach = matches!(self.main, Main::Channel { .. });
+        let opening = crate::sea::Opening { left, right, top, bottom: top + view_h };
+        let only_the_sea = self.sea.update(cx, |sea, cx| {
+            sea.sync(opening, beach, moving, cx);
+            sea.take_tick()
+        }) && !touched;
+        (sea_on.then_some(view_h), sea_on && only_the_sea)
     }
 
     fn render_empty(&self) -> AnyElement {
@@ -1074,11 +1176,36 @@ impl Render for Shell {
         let (narrow, panel_overlays) = (fit.side_w == 0., fit.overlay);
         self.panel_overlays = panel_overlays;
         let panel_w = px(fit.panel_w);
-        let main: AnyElement = match &self.main {
-            Main::Channel { header, view, .. } => v_flex().size_full().child(header.clone()).child(div().flex_1().min_h_0().w_full().child(view.clone())).into_any_element(),
-            Main::Threads { view, .. } | Main::Drafts { view, .. } => view.clone().into_any_element(),
-            Main::Empty => self.render_empty(),
+        let docked = if panel_overlays { 0. } else { fit.panel_w };
+        let (sea_view, cached) = self.sync_sea(rail_w + fit.side_w, vw - docked, window, cx);
+        let filled = |view: &AnyView| if cached { view.clone().cached(StyleRefinement::default().size_full()).into_any_element() } else { view.clone().into_any_element() };
+        let (header, body) = match &self.main {
+            Main::Channel { header, view, .. } => {
+                let size = StyleRefinement::default().w_full().h(px(metrics::HEADER_H)).flex_none();
+                let header = if cached { header.clone().cached(size).into_any_element() } else { header.clone().into_any_element() };
+                (Some(header), filled(view))
+            }
+            Main::Threads { view, .. } | Main::Drafts { view, .. } => (None, filled(view)),
+            Main::Empty => (None, self.render_empty()),
         };
+        let main = v_flex().size_full().children(header).map(|el| match sea_view {
+            None => el.child(div().flex_1().min_h_0().w_full().child(body)),
+            // The open view of the sea, and the conversation on a sheet below it.
+            // A channel brings its own sheet, which ends at the beach with the composer.
+            Some(view_h) => {
+                let sea = self.sea.clone();
+                let own_sheet = matches!(self.main, Main::Channel { .. });
+                el.child(div().h(px(view_h)).w_full().flex_none().on_mouse_down(MouseButton::Left, move |ev, _, cx| sea.update(cx, |sea, cx| sea.click(ev.position, cx)))).child(
+                    div().flex_1().min_h_0().w_full().px(px(14.)).pb(px(crate::sea::MARGIN)).child(
+                        div()
+                            .size_full()
+                            .overflow_hidden()
+                            .when(!own_sheet, |el| el.rounded(px(12.)).bg(crate::theme::glass(palette::BG, crate::theme::SHEET_ALPHA)))
+                            .child(body),
+                    ),
+                )
+            }
+        });
         let handle = |id: &'static str| div().id(id).absolute().top_0().bottom_0().w(px(6.)).cursor_col_resize().hover(|s| s.bg(color_accent()));
         let sidebar = (has_session && self.sidebar_visible && !narrow).then(|| {
             div()
@@ -1088,7 +1215,7 @@ impl Render for Shell {
                 .flex_none()
                 .border_r_1()
                 .border_color(color(palette::BORDER))
-                .child(self.sidebar.clone())
+                .child(filled(&self.sidebar.clone().into()))
                 .child(handle("sidebar-resize").right(px(-3.)).on_drag(SidebarResize, |_, _, _, cx| cx.new(|_| EmptyView)))
         });
         let panel = self.panel.as_ref().map(|p| {
@@ -1100,7 +1227,7 @@ impl Render for Shell {
                 .border_l_1()
                 .border_color(color(palette::BORDER))
                 .bg(color(palette::SIDEBAR))
-                .child(p.view.clone())
+                .child(filled(&p.view))
                 .child(handle("panel-resize").left(px(-3.)).on_drag(PanelResize, |_, _, _, cx| cx.new(|_| EmptyView)))
         });
         v_flex()
@@ -1127,6 +1254,7 @@ impl Render for Shell {
                     cx.notify();
                 }
             }))
+            .when(sea_view.is_some(), |el| el.child(self.sea.clone()))
             .child(self.render_title_bar(cx))
             .child(
                 h_flex()
@@ -1134,11 +1262,15 @@ impl Render for Shell {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .when(has_session, |el| el.child(self.rail.clone()))
+                    .when(has_session, |el| {
+                        let size = StyleRefinement::default().w(px(metrics::RAIL_W)).h_full().flex_none();
+                        el.child(if cached { self.rail.clone().cached(size).into_any_element() } else { self.rail.clone().into_any_element() })
+                    })
                     .children(sidebar)
                     .child(div().flex_1().min_w_0().h_full().child(main))
                     .children(panel),
             )
+            .children(sea_view.and_then(|_| self.render_bottle(window, cx)))
             .when_some(self.overlay.as_ref().map(|(v, _)| v.clone()), |el, view| {
                 // The rail stays visible beside Settings / Add server, so a click on Home or a team
                 // goes straight back to the chats.

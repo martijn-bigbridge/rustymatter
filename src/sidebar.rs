@@ -312,7 +312,7 @@ impl Sidebar {
 
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let base = v_flex().size_full().bg(color(palette::SIDEBAR)).text_color(color(palette::TEXT));
+        let base = v_flex().size_full().bg(crate::theme::glass(palette::SIDEBAR, crate::theme::SIDE_ALPHA)).text_color(color(palette::TEXT));
         let Some(session) = self.session.clone() else { return base };
         let (title, host, connection, threads, drafts, crt): (SharedString, SharedString, Connection, (u32, u32), u32, bool) = {
             let st = &session.read(cx).state;

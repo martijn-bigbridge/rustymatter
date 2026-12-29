@@ -1955,6 +1955,9 @@ impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_placeholder(window, cx);
         let edit = self.is_edit();
+        // In the Sea theme a channel's messages are written in the sand (see `sea.rs`).
+        let sand = crate::theme::is_sea() && !edit && self.root_id.is_empty();
+        let ink = if sand { crate::theme::sand_ink() } else { color(palette::MUTED) };
         let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
         let text_len = self.input.read(cx).value().chars().count();
         let max = self.session.read(cx).state.config().max_post_size();
@@ -1966,6 +1969,7 @@ impl Render for Composer {
             .bordered(false)
             .text_size(px(metrics::MESSAGE_FONT))
             .line_height(px(metrics::MESSAGE_LINE))
+            .when(sand, |this| this.font_family(crate::theme::HANDWRITING).text_size(px(metrics::MESSAGE_FONT + 5.)).text_color(ink))
             .on_paste(move |item, _, cx| weak.update(cx, |this, cx| this.handle_paste(item, cx)).unwrap_or(false));
 
         // A muted 20px icon in a 30px target, TEXT on hover.
@@ -1979,7 +1983,7 @@ impl Render for Composer {
                 .justify_center()
                 .rounded(px(6.))
                 .cursor_pointer()
-                .text_color(color(palette::MUTED))
+                .text_color(ink)
                 .hover(|s| s.bg(color(palette::HOVER)).text_color(color(palette::TEXT)))
                 .child(icon(ic).with_size(px(L::FIELD_ICON)))
         };
@@ -1992,7 +1996,7 @@ impl Render for Composer {
             .icon(icon(Ic::Plus).with_size(px(L::FIELD_ICON)))
             .w(px(L::FIELD_ICON_HIT))
             .h(px(L::FIELD_ICON_HIT))
-            .text_color(color(palette::MUTED))
+            .text_color(ink)
             .tooltip(crate::actions::label("Attach files (⇧⌘U)"))
             .dropdown_menu({
                 let weak = cx.weak_entity();
@@ -2034,7 +2038,7 @@ impl Render for Composer {
             .when(!edit, |this| {
                 this.child(slot(attach.into_any_element()))
                     .when_some(lock, |this, lock| this.child(slot(lock)))
-                    .child(slot(div().ml(px(4.)).w(px(1.)).h(px(20.)).bg(color(palette::BORDER)).into_any_element()))
+                    .when(!sand, |this| this.child(slot(div().ml(px(4.)).w(px(1.)).h(px(20.)).bg(color(palette::BORDER)).into_any_element())))
             })
             .child(
                 div()
@@ -2070,7 +2074,7 @@ impl Render for Composer {
                                 .justify_center()
                                 .rounded(px(6.))
                                 .cursor_pointer()
-                                .text_color(color(palette::MUTED))
+                                .text_color(ink)
                                 .hover(|s| s.bg(color(palette::HOVER)).text_color(color(palette::TEXT)))
                                 .child(
                                     div()
@@ -2084,7 +2088,7 @@ impl Render for Composer {
                                         .bg(color(palette::MUTED).opacity(0.0))
                                         .text_size(px(10.))
                                         .font_weight(FontWeight::BOLD)
-                                        .child(div().px(px(2.)).rounded(px(3.)).border_1().border_color(color(palette::MUTED)).child("GIF")),
+                                        .child(div().px(px(2.)).rounded(px(3.)).border_1().border_color(ink).child("GIF")),
                                 )
                                 .tooltip(ui::tooltip("GIFs  /gif"))
                                 .on_click(cx.listener(|_, event: &ClickEvent, _, cx| cx.emit(ComposerEvent::PickGif(event.position(), String::new()))))
@@ -2136,9 +2140,10 @@ impl Render for Composer {
             .flex()
             .flex_col()
             .rounded(px(L::COMPOSER_RADIUS))
-            .bg(color(palette::POPOVER))
+            // No box on the beach.
+            .when(!sand, |this| this.bg(color(palette::POPOVER)))
             .border_1()
-            .border_color(if focused { color(palette::SELECTED) } else { color(palette::BORDER) })
+            .border_color(if sand { gpui::transparent_black() } else if focused { color(palette::SELECTED) } else { color(palette::BORDER) })
             .when_some(reply, |this, r| this.child(r).child(hairline()))
             .when_some(files, |this, f| this.child(f).child(hairline()))
             .child(row);

@@ -1294,6 +1294,7 @@ impl MessagePane {
                 .flex()
                 .items_center()
                 .bg(color(palette::ACCENT))
+                .when(crate::theme::is_sea() && self.scope == Scope::Channel, |this| this.rounded_t(px(12.)))
                 .text_color(gpui::white())
                 .text_size(px(metrics::SMALL_FONT + 0.5))
                 .font_weight(FontWeight::MEDIUM)
@@ -1429,6 +1430,19 @@ impl MessagePane {
             [a, b] => Some(format!("{a} and {b} are typing…").into()),
             _ => Some("Several people are typing…".into()),
         };
+        let sand = crate::theme::is_sea() && self.scope == Scope::Channel;
+        let ink = if sand { crate::theme::sand_ink() } else { color(palette::MUTED) };
+        // Under water it sounds different.
+        let text = if crate::theme::is_sea() {
+            match names.as_slice() {
+                [] => None,
+                [a] => Some(format!("{a}: blub blub…").into()),
+                [a, b] => Some(format!("{a} and {b}: blub blub…").into()),
+                _ => Some("Several people: blub blub blub…".into()),
+            }
+        } else {
+            text
+        };
         div()
             .h(px(20.))
             .flex_none()
@@ -1439,9 +1453,10 @@ impl MessagePane {
             .items_center()
             .gap(px(6.))
             .text_size(px(metrics::SMALL_FONT))
-            .text_color(color(palette::MUTED))
+            .text_color(ink)
+            .when(sand, |this| this.font_family(crate::theme::HANDWRITING).text_size(px(metrics::SMALL_FONT + 3.)))
             .when_some(text, |this, text| {
-                this.child(div().flex().gap(px(2.)).children((0..3).map(|_| div().size(px(4.)).rounded_full().bg(color(palette::MUTED))))).child(text)
+                this.child(div().flex().gap(px(2.)).children((0..3).map(|_| div().size(px(4.)).rounded_full().bg(ink)))).child(text)
             })
     }
 
@@ -1651,6 +1666,27 @@ impl Render for MessagePane {
             .children(self.render_jump(cx))
             .child(list_keys);
 
+        // In the Sea theme the messages lie on a sheet and the composer on the beach below it.
+        let beach = self.scope == Scope::Channel && crate::theme::is_sea();
+        let gap = crate::sea::shore_gap(window.viewport_size().height.into());
+        let messages = div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .when(beach, |this| this.rounded(px(12.)).overflow_hidden().bg(crate::theme::message_sheet()))
+            .children(self.render_pill(cx))
+            .child(list_area)
+            .children(self.render_e2ee_notice(cx));
+        let bottom = div()
+            .relative()
+            .w_full()
+            .flex_none()
+            .when(beach, |this| this.pt(px(gap)).child(crate::sea::measure_shore(gap)))
+            .child(self.composer.clone())
+            .child(self.render_typing(cx));
+
         div()
             .id(self.seed.clone())
             .key_context("Conversation")
@@ -1675,12 +1711,9 @@ impl Render for MessagePane {
             .min_h_0()
             .flex()
             .flex_col()
-            .bg(color(palette::BG))
-            .children(self.render_pill(cx))
-            .child(list_area)
-            .children(self.render_e2ee_notice(cx))
-            .child(self.composer.clone())
-            .child(self.render_typing(cx))
+            .bg(if self.scope == Scope::Channel { crate::theme::main_bg() } else { color(palette::BG) })
+            .child(messages)
+            .child(bottom)
             .children(self.render_overlay(window, cx))
             .when(dragging_files, |this| {
                 this.child(

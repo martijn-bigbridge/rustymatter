@@ -44,6 +44,7 @@ fn image_state(session: &Entity<Session>, key: ImageKey, cx: &mut App) -> ImageS
 }
 
 /// Round avatar of a user: profile image, or initials on a deterministic color while it loads.
+/// In the Sea theme everyone is a sea animal, also people with a profile image.
 /// With `show_status` a presence dot sits bottom-right, ringed in the message background.
 pub fn avatar(session: &Entity<Session>, user_id: &str, size: Pixels, show_status: bool, cx: &mut App) -> AnyElement {
     avatar_on(session, user_id, size, show_status, color(palette::BG), cx)
@@ -58,6 +59,12 @@ pub fn avatar_on(
     ring: Hsla,
     cx: &mut App,
 ) -> AnyElement {
+    if crate::theme::is_sea() {
+        let state = &session.read(cx).state;
+        let (animal, bg) = sea_animal(user_id, &state.me);
+        let face = sea_face(animal, bg, size);
+        return with_status(face, size, show_status.then(|| state.presence(user_id)), ring);
+    }
     let (name, presence, bg, uploaded) = {
         let state = &session.read(cx).state;
         (
@@ -89,15 +96,61 @@ pub fn avatar_on(
             .child(SharedString::from(initials(&name)))
             .into_any_element(),
     };
+    with_status(face, size, show_status.then_some(presence), ring)
+}
+
+/// `face` with a presence dot at the bottom right.
+fn with_status(face: AnyElement, size: Pixels, presence: Option<Presence>, ring: Hsla) -> AnyElement {
     let dot = (size * 0.28).max(px(6.)).min(px(14.));
     div()
         .relative()
         .flex_none()
         .size(size)
         .child(face)
-        .when(show_status, |this| {
+        .when_some(presence, |this, presence| {
             this.child(div().absolute().right(px(-3.)).bottom(px(-3.)).child(status_dot(presence, dot, ring)))
         })
+        .into_any_element()
+}
+
+/// Backgrounds that suit each of `assets::SEA_ANIMALS`, so people with the same animal still differ.
+const SEA_BACKGROUNDS: [[u32; 4]; 12] = [
+    [0xbfe3ea, 0xf6e3a9, 0xffd9cf, 0xe9d3ea], // dolphin
+    [0xf3c9a5, 0xcfe8d2, 0xf6e3a9, 0xe9d3ea], // whale
+    [0xffd9cf, 0xbfe3ea, 0xf6e3a9, 0x27506b], // octopus
+    [0xf6e3a9, 0xbfe3ea, 0xffd9cf, 0xe9d3ea], // turtle
+    [0xb9e0dc, 0xf6e3a9, 0xe9d3ea, 0x27506b], // crab
+    [0x27506b, 0x1f6f86, 0x4b4a7c, 0x2f6b5c], // jellyfish
+    [0x9fd0e6, 0xcfe8d2, 0xe9d3ea, 0x1f6f86], // pufferfish
+    [0x1f6f86, 0x27506b, 0xbfe3ea, 0x4b4a7c], // starfish
+    [0x1d5d78, 0x9fd0e6, 0x4b4a7c, 0xcfe8d2], // clownfish
+    [0xcfe8d2, 0xbfe3ea, 0x27506b, 0xe9d3ea], // seahorse
+    [0x8fc3d8, 0xf3c9a5, 0xf6e3a9, 0xcfe8d2], // seal
+    [0xe9d3ea, 0xbfe3ea, 0xf3c9a5, 0xcfe8d2], // manta
+];
+
+/// The sea animal and background of `user_id`: always the same for a person, and nobody else has
+/// the signed-in user's own animal.
+fn sea_animal(user_id: &str, me: &str) -> (usize, u32) {
+    let pick = |id: &str| {
+        let h = crate::theme::seed_hash(id) as usize;
+        (h % SEA_BACKGROUNDS.len(), h / SEA_BACKGROUNDS.len() % 4)
+    };
+    let (mut animal, bg) = pick(user_id);
+    if !me.is_empty() && user_id != me && animal == pick(me).0 {
+        animal = (animal + 1) % SEA_BACKGROUNDS.len();
+    }
+    (animal, SEA_BACKGROUNDS[animal][bg])
+}
+
+fn sea_face(animal: usize, bg: u32, size: Pixels) -> AnyElement {
+    let (name, _) = crate::assets::SEA_ANIMALS[animal];
+    let path = format!("sea/{name}@{}.svg", f32::from(size).round().max(1.) as u32);
+    div()
+        .size(size)
+        .rounded_full()
+        .bg(rgb(bg))
+        .child(img(ImageSource::Resource(Resource::Embedded(path.into()))).size(size).rounded_full())
         .into_any_element()
 }
 
@@ -170,4 +223,27 @@ pub fn user_name(session: &Entity<Session>, user_id: &str, cx: &App) -> Div {
         .min_w_0()
         .child(div().truncate().font_weight(FontWeight::SEMIBOLD).text_color(color(palette::TEXT)).child(name))
         .when(is_bot, |this| this.child(bot_tag()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SEA_BACKGROUNDS, sea_animal};
+    use std::collections::HashSet;
+
+    #[test]
+    fn everyone_keeps_their_own_sea_animal() {
+        let id = |i: usize| format!("user{i:022}");
+        let mut animals = HashSet::new();
+        let mut pairs = HashSet::new();
+        for i in 0..500 {
+            let mine = sea_animal(&id(i), "");
+            assert_eq!(mine, sea_animal(&id(i), &id(i)));
+            animals.insert(mine.0);
+            pairs.insert(mine);
+            // Nobody looks like me.
+            assert_ne!(sea_animal(&id(i), &id(1000)).0, sea_animal(&id(1000), &id(1000)).0);
+        }
+        assert_eq!(animals.len(), SEA_BACKGROUNDS.len());
+        assert!(pairs.len() >= 40, "{}", pairs.len());
+    }
 }

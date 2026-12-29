@@ -74,6 +74,7 @@ impl Render for Header {
             .w_full()
             .px(px(14.))
             .gap(px(8.))
+            .when(crate::theme::is_sea(), |el| el.bg(crate::theme::glass(palette::TITLEBAR, crate::theme::SIDE_ALPHA)))
             .border_b_1()
             .border_color(color(palette::BORDER))
             .child(

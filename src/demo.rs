@@ -1,8 +1,9 @@
 //! Demo data and a demo window (`RUSTYMATTER_DEMO=1`): an offline `Session` filled with users,
 //! channels, threads, reactions, markdown, attachments and E2EE posts, so every conversation view
-//! can be checked without a server.
+//! can be checked without a server. `RUSTYMATTER_DEMO=shell` shows it in the app's own window.
 //!
 //! Env knobs: `RUSTYMATTER_DEMO_CHANNEL=general|dev|random|dm|gm` (opened channel),
+//! `RUSTYMATTER_DEMO_TYPING=1` (someone keeps typing in Dev),
 //! `RUSTYMATTER_DEMO_PANEL=thread|search|mentions|saved|threads|drafts` (right panel / main view).
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -410,7 +411,24 @@ impl crate::conversation::EncryptionControl for DemoEncryption {
 
 /// The offline demo session (also registered in `Sessions`, so the main window shows it too).
 pub fn demo_session(cx: &mut App) -> Entity<Session> {
-    let session = Session::offline(demo_state(), cx);
+    let mut state = demo_state();
+    if std::env::var("RUSTYMATTER_DEMO_TYPING").is_ok() {
+        let typist = state.users.keys().find(|id| **id != state.me).cloned();
+        if let Some(id) = typist {
+            state.apply_typing(DEV, "", &id, i64::MAX);
+        }
+    }
+    let typing = !state.typing.is_empty();
+    let session = Session::offline(state, cx);
+    if typing {
+        // Shown on the event, once the conversation is open.
+        let weak = session.downgrade();
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+            weak.update(cx, |_, cx| cx.emit(crate::session::SessionEvent::Typing { channel_id: DEV.into(), root_id: String::new() })).ok();
+        })
+        .detach();
+    }
     if crate::conversation::encryption_control(cx).is_none() {
         let control = DemoEncryption { session: session.downgrade(), off: Default::default() };
         crate::conversation::set_encryption_control(std::rc::Rc::new(control), cx);

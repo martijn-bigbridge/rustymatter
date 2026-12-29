@@ -183,7 +183,7 @@ impl Render for Rail {
             .flex_none()
             .items_center()
             .pt(px(6.))
-            .bg(color(palette::TITLEBAR))
+            .bg(crate::theme::glass(palette::TITLEBAR, crate::theme::SIDE_ALPHA))
             .border_r_1()
             .border_color(color(palette::BORDER));
         let mut scroller = v_flex().id("rail-teams").flex_1().min_h_0().w_full().items_center().overflow_y_scroll();
